@@ -1,0 +1,12 @@
+*
+
+!/.github/
+!/.github/**/
+!/.github/PULL_REQUEST_TEMPLATE.md
+!/.github/SECURITY.md
+!/.github/ISSUE_TEMPLATE/config.yml
+!/.github/ISSUE_TEMPLATE/bug_report.yaml
+!/.github/ISSUE_TEMPLATE/feature_request.yaml
+
+!/.gitignore
+!/README.md
