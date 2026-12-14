@@ -1,5 +1,6 @@
 name: バグ報告
 description: バグを報告する
+labels: [bug]
 body:
   - type: textarea
     id: summary

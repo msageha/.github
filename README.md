@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/msageha/.github/actions/workflows/ci.yaml/badge.svg?event=pull_request)](https://github.com/msageha/.github/actions/workflows/ci.yaml)
 
-msageha のリポジトリが共通で使う設定です。各リポジトリは、ここの Renovate preset と reusable workflow を版を固定して参照し、Renovate の更新 PR で新しい版を取り込みます。issue・PR の雛形と `SECURITY.md` は、アカウントの既定として自動で適用されます。中身は [dope-corp/.github](https://github.com/dope-corp/.github) と同じにし、個人アカウントでは使えないもの (organization の issue types) だけを置き換えています。
+msageha のリポジトリが共通で使う設定です。各リポジトリは、ここの Renovate preset と reusable workflow を版を固定して参照し、Renovate の更新 PR で新しい版を取り込みます。issue・PR の雛形と `SECURITY.md` は、アカウントの既定として自動で適用されます。中身は [dope-corp/.github](https://github.com/dope-corp/.github) と同じにし、個人アカウントでは organization の issue types を使えないので、issue form には `type:` の代わりに、リポジトリの既定のラベル (`bug`・`enhancement`) を付けています。
 
 | ファイル                                                                               | 内容                                                                                                |
 | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
