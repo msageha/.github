@@ -23,7 +23,7 @@ msageha のリポジトリが共通で使う設定です。各リポジトリは
 ```json
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>msageha/.github:renovate-preset#v1.0.0"],
+  "extends": ["github>msageha/.github:renovate-preset#v1.0.1"],
   "packageRules": []
 }
 ```
@@ -77,7 +77,7 @@ jobs:
     if: ${{ github.event.action != 'closed' }}
     permissions:
       contents: read
-    uses: msageha/.github/.github/workflows/reusable-gitleaks.yaml@<commit SHA> # v1.0.0
+    uses: msageha/.github/.github/workflows/reusable-gitleaks.yaml@<commit SHA> # v1.0.1
     with:
       runs-on: '"self-hosted"'
       # renovate: depName=jdx/mise
