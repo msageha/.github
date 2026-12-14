@@ -1,0 +1,65 @@
+name: PR title (reusable)
+
+# 呼び出し元の .pre-commit-config.yaml にある commitlint の commit-msg hook (id: commitlint) の環境と、
+# .config/commitlint.config.mjs の規則で PR タイトルを検査する。
+# pull_request の edited・synchronize でも呼ぶ前提 (タイトルの変更と、head の commit ごとに付く required check のため)
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: job の runs-on に渡す値を JSON で書く (例 "ubuntu-latest"、"self-hosted")
+        type: string
+        default: '"ubuntu-latest"'
+      mise-version:
+        description: mise 本体の版。空なら、runner に残った版か、公開から 7 日たった最新版を使う
+        type: string
+        default: ""
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  pr-title:
+    name: pr-title
+    permissions:
+      contents: read
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # 呼び出し元のリポジトリの Actions 許可設定で jdx/mise-action@* を許可している必要がある
+      - name: Install mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: ${{ inputs.mise-version }}
+          # version が空のときも、preset と同じく公開から 7 日たった版に限る
+          minimum_release_age: 7d
+          # cache は runner に残ったツールまで含めて mise のディレクトリ全体を save / restore し、大きなツールがあると timeout する。
+          # prek だけなら毎回取得する方が速い
+          cache: false
+          install_args: prek
+
+      # タイトルそのものと、GitHub が squash merge で作る commit title (末尾に " (#<番号>)" が付く) の両方を検査する。
+      # 番号を付けた方だけでは空の件名や末尾のピリオドが検出されず、付けない方だけでは長さの上限を見逃す
+      - name: Lint PR title with commitlint
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # 呼び出し元の設定を引き継ぎ、Merge branch ...・Revert ... 等を検査しない既定の除外だけを外す。
+          # この除外は手元の git merge・git revert の commit のためにあり、squash merge の commit title になる PR タイトルには当てない。
+          # extends の相対パスはこのファイルの位置から解決されるので、元の設定と同じディレクトリに置く
+          config=.config/commitlint.pr-title.mjs
+          echo 'export default { extends: ["./commitlint.config.mjs"], defaultIgnores: false };' > "${config}"
+          # hook の entry (--edit) で commit message のファイルとして渡すと、# 等で始まる行がコメントとして捨てられ、
+          # そうしたタイトルが検査されずに通るので、hook の環境の commitlint に標準入力で渡す
+          for title in "${PR_TITLE}" "${PR_TITLE} (#${PR_NUMBER})"; do
+            printf '%s\n' "${title}" | mise exec prek -- prek exec commitlint -- commitlint --config "${config}"
+          done

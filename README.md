@@ -1,5 +1,163 @@
 # .github
 
-msageha のリポジトリに共通の issue・PR の雛形と `SECURITY.md` です。自前のファイルを持たないリポジトリ (private を含む) に、GitHub がアカウントの既定として表示します。リポジトリ固有の issue の雛形を置くと、そのリポジトリではここの issue の雛形は一切使われなくなります。
+[![CI](https://github.com/msageha/.github/actions/workflows/ci.yaml/badge.svg?event=pull_request)](https://github.com/msageha/.github/actions/workflows/ci.yaml)
 
-個人アカウントでは issue types を使えないので、issue form に `type:` は書きません。
+msageha のリポジトリが共通で使う設定です。各リポジトリは、ここの Renovate preset と reusable workflow を版を固定して参照し、Renovate の更新 PR で新しい版を取り込みます。issue・PR の雛形と `SECURITY.md` は、アカウントの既定として自動で適用されます。中身は [dope-corp/.github](https://github.com/dope-corp/.github) と同じにし、個人アカウントでは使えないもの (organization の issue types) だけを置き換えています。
+
+| ファイル                                                                               | 内容                                                                                                |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `renovate-preset.json`                                                                 | Renovate の共通設定                                                                                 |
+| `.github/workflows/reusable-gitleaks.yaml`                                             | 履歴全体の secret スキャン                                                                          |
+| `.github/workflows/reusable-pr-title.yaml`                                             | PR タイトル (と squash merge の commit title) を commitlint で検査する                              |
+| `.github/workflows/reusable-claude-sweep.yaml`                                         | 前回成功した run 以降の差分を Claude Code がレビューし、指摘を `claude-sweep` label の issue にする |
+| `.github/ISSUE_TEMPLATE/` / `.github/PULL_REQUEST_TEMPLATE.md` / `.github/SECURITY.md` | 自前のファイルを持たないリポジトリ (private を含む) に適用されるアカウントの既定                    |
+
+新しいリポジトリは [dope-corp/template](https://github.com/dope-corp/template) と同じ構成で作り、dope-corp/.github の代わりに、下の「使い方」に従ってここを参照します。
+
+## 使い方
+
+### Renovate preset
+
+`.github/renovate.json` (ルートの `renovate.json` でもよい) で preset を tag で固定して参照し、リポジトリ固有の設定だけを足します。Renovate が tag の更新 PR を作ります。
+
+```json
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>msageha/.github:renovate-preset#v1.0.0"],
+  "packageRules": []
+}
+```
+
+preset は、自動で merge する更新を公開から 7 日たった版に限ります (このリポジトリの preset と reusable workflow の更新を除く)。脆弱性の alert による更新は 7 日を待たずに PR になるので、自動では merge しません。lock file を作り直す `lockFileMaintenance` は、Renovate が上がる版の公開日を検査できないので、preset では有効にしません。使うのは、パッケージマネージャ自身が 7 日の猶予を強制できるときだけです。npm CLI だけを使うリポジトリ (`package-lock.json` だけがあり、pnpm・Yarn の lock file が無い) なら、npm manager だけで、`minimumReleaseAgePackageManagerSync` (Renovate では experimental) と一緒に有効にします。Renovate は lock file を作り直す npm に猶予を守らせ、守らせられるときだけ待たずに PR を作ります。lock file と同じディレクトリの `.npmrc` に `min-release-age` が無ければ、Renovate が `--before` で 7 日前の日時を渡します。`min-release-age` があれば npm がその値を守るので、Renovate は `--before` を渡さず、値が 7 以上で、`constraints` で npm が 11.10 (`min-release-age` を読む最初の版) 以上に限られるときだけ PR を作ります。満たさなければ PR を作らず、Dependency Dashboard に pending として出します。手元の npm 11.10 以上の `npm install` にも猶予をかけるには、下の例のように `.npmrc` に `min-release-age=7` を書き (`min-release-age-exclude` は書かない。書いた package は猶予なしで lock file に入る)、Renovate のために `constraints` も指定します。
+
+```json
+{
+  "constraints": { "npm": ">=11.10.0" },
+  "npm": {
+    "lockFileMaintenance": { "enabled": true },
+    "minimumReleaseAgePackageManagerSync": true
+  },
+  "packageRules": [
+    {
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["lockFileMaintenance"],
+      "automerge": true,
+      "automergeType": "pr"
+    }
+  ]
+}
+```
+
+更新の PR を作るのは日曜 9 時から月曜 9 時 (JST) までの 24 時間で (脆弱性の alert による PR は時間帯を待たない)、1 時間あたりの PR の数は制限しません。GitHub App の Renovate は、Renovate の PR が 1 つも merge されていないリポジトリを 1 日 1 回しか動かさない ([Mend の job scheduling](https://docs.renovatebot.com/mend-hosted/job-scheduling/)) ので、24 時間より短い時間帯ではその 1 回が当たらず、その週の PR が作られないことがあり、PR が merge されないまま次の週も同じことが起きます。merge 済みのリポジトリでも、この時間帯に 1〜2 回しか動かない週があり、数を制限すると、その週の PR の一部 (最後に回る lock file maintenance 等) が作られません。
+
+preset は、利用側の `mise.toml` にある次の 2 つも更新します。v1 系から上げる PR (major なので自動では merge されない) では、同じ PR で、リポジトリ側にある `op` の旧来の設定 (`customDatasources` の `onepassword-cli`、`custom.onepassword-cli` の rule と manager、mise manager の `op` を無効にする rule) と、`[plugins]` を更新する独自の manager と rule を消します。残すと preset の設定を上書きし、`op` の版を取れなくなったり、同じ plugin の PR が 2 つできたりします。
+
+- `op` (1Password CLI): mise manager が版を取る先には公開日が無いので、1Password の公式のリリース履歴ページから公開日付きで取り、7 日の猶予をかけます。
+- `[plugins]` で commit に固定した plugin (`<name> = "https://github.com/<owner>/<repo>#<commit SHA>"`): main の最新の commit への更新を、Dependency Dashboard で承認してから単独の PR にします。plugin のコードは tool の install 時と PR の CI (`mise lock` 等) で実行され、公開日も無いので、Dashboard の項目から差分を読んで承認し、自動では merge しません。承認は更新先の commit ごとで、PR を merge する前に plugin の main が進むと、新しい commit の承認を求められます。古い PR は、そのブランチに手を加えていなければ Renovate が閉じ、手を加えていれば残ります。vfox の plugin を使う tool (`android-sdk`・`op` 等) は、この形で固定します。
+
+### reusable workflow
+
+呼び出し側の workflow には trigger・`concurrency`・job の `permissions` を書き、本体を commit SHA で固定して呼びます。版はコメントで併記し、以後は Renovate が更新します。版の tag が指す commit SHA は `gh api repos/msageha/.github/commits/<tag> --jq .sha` で得られます。
+
+```yaml
+# .github/workflows/gitleaks.yaml
+name: gitleaks
+on:
+  pull_request:
+    # closed は、merge や close の後も走り続ける run を concurrency で cancel するためだけに受け、job はすべて skip する
+    types: [opened, synchronize, reopened, closed]
+permissions: {}
+concurrency:
+  # merge で閉じた PR の closed では github.ref が base ブランチを指すので、PR の run は PR 番号で組む
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  gitleaks:
+    name: gitleaks
+    if: ${{ github.event.action != 'closed' }}
+    permissions:
+      contents: read
+    uses: msageha/.github/.github/workflows/reusable-gitleaks.yaml@<commit SHA> # v1.0.0
+    with:
+      runs-on: '"self-hosted"'
+      # renovate: depName=jdx/mise
+      mise-version: 2026.11.8
+```
+
+| workflow                     | 呼び出し側の trigger                                               | 呼び出し側の job の `permissions`                  | 呼び出し側の `mise.toml` の `[tools]` に固定するもの |
+| ---------------------------- | ------------------------------------------------------------------ | -------------------------------------------------- | ---------------------------------------------------- |
+| `reusable-gitleaks.yaml`     | `pull_request` (必要なら `schedule`)                               | `contents: read`                                   | `gitleaks`                                           |
+| `reusable-pr-title.yaml`     | `pull_request` の `types: [opened, edited, synchronize, reopened]` | `contents: read`                                   | `prek`                                               |
+| `reusable-claude-sweep.yaml` | `schedule` と `workflow_dispatch`                                  | `contents: read`・`actions: read`・`issues: write` | `gh`                                                 |
+
+本体は呼び出し側の `mise.toml` と `mise.lock` でツールを入れるので、上の列のツールを `[tools]` に固定して `mise.lock` に含めます (dope-corp/template から作ったリポジトリでは固定済み)。
+
+共通の入力です。
+
+| 入力           | 内容                                                                                                                                                                                                                                                |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mise-version` | mise 本体の版。空なら、runner に残った版か、公開から 7 日たった最新版を使うので、実行の時期や runner で版が変わる。揃えるときは、上の例のように直前の行に `# renovate: depName=jdx/mise` を書いて指定する。preset が公開から 7 日たった版へ更新する |
+
+self-hosted runner では、PR のコード (`mise.toml` で入れるツールや pre-commit の hook) が自前の機器とネットワークの中で動き、job の実行中にそこから届く資格情報や内部のサービスに触れられます。その機器とネットワークは、job ごとに runner を作り直しても、同じ runner を使えるほかのリポジトリと共有されます。作り直さない runner では、さらにディスクと状態が job の後も残るので、そのコードを動かした跡が同じ runner の後の job にも影響しえます。そのため self-hosted runner は、外部の人の PR で workflow が動かず、その runner を使えるリポジトリのすべてに同じ人たちが書き込めるときだけ使います。それ以外は GitHub-hosted runner を使います。
+
+check の名前は `<呼び出し側の job の name> / <本体の job の name>` (例: `gitleaks / gitleaks`) になるので、ruleset の required checks にはこの名前で書きます。`.github/jactionlint.yaml` では、`forbidden-uses` の `allow` に `msageha/.github/.github/workflows/*` を足し (リポジトリ名だけでは通らない)、`required-checks` には書きません。jactionlint は別リポジトリの reusable workflow の中を確かめられず、書くと `unreachable-required-check` で失敗するためです (jactionlint 2.6.0 で確認)。
+
+`reusable-gitleaks.yaml` は、共通の入力のほかに `timeout-minutes` (job の timeout の分数、既定 10) を受け取ります。履歴が大きく、空の runner で全履歴の clone に時間がかかるリポジトリで延ばします。
+
+`reusable-pr-title.yaml` は、呼び出し側の `.pre-commit-config.yaml` にある commitlint の `commit-msg` hook (`id: commitlint`) が入れた commitlint で、`.config/commitlint.config.mjs` の規則を使って、PR タイトルと、squash merge で付く ` (#<番号>)` を足したタイトルを検査します。hook の `entry`・`args` は使いません。hook は dope-corp/template と同じく `language: node` で commitlint を入れる形にし、`mise.toml` で prek 0.5.1 以上 (`prek exec` と、hook の `env` を依存の install にも渡す挙動を使うため) を固定します。hook には、npm 11.10 以上を同梱する Node.js の版を `language_version` に `# renovate: depName=node` を付けて固定し、`env` で `npm_config_min_release_age: "7"` を渡します。無いと、commitlint が引く依存を runner にある Node.js の npm が解決し、その npm が 11.10 未満なら 7 日の猶予がかかりません。手元の commit と違い、`Merge branch ...`・`Revert ...` 等も commitlint の既定の除外 (`defaultIgnores`) を外して検査します。除外は workflow が外すので、呼び出し側の設定に `defaultIgnores` を書く必要はありません。
+
+`reusable-claude-sweep.yaml` は、`secrets` で `CLAUDE_CODE_OAUTH_TOKEN` を受け取ります。レビューの起点は呼び出し側の workflow の前回成功した run なので、ほかの job を持たない専用の workflow から呼びます。default branch 以外の手動実行ではレビューしません。Claude (model は Opus) に事前に許可するコマンドは、差分と既存の issue を読むものだけです。Claude は指摘を JSON で返し、issue は Claude を動かさない後続の job が起票します。Claude の job の `GITHUB_TOKEN` は issue を読めるだけで、書けません。public リポジトリでは、悪用できる脆弱性の中身を issue に書かず、非公開での確認が要ることだけを起票します。gh は runner のものではなく、呼び出し側の `mise.toml` で固定した版を使います。
+
+## 変更を公開する
+
+`renovate-preset.json` か `.github/workflows/reusable-*.yaml` を変えた PR を main に merge したら、手元で次を実行して、次の版の tag と GitHub Release を作ります。tag を作るまで、変更は各リポジトリに届きません。
+
+```sh
+mise run release
+```
+
+タスクは、手元の clone ではなく msageha/.github の main と公開済みの tag から次の版を計算し、前の版からの commit を表示して確認を求めます。確認を待つ間に main や最新の版が変わっていたら、何も作らずに止まります。tag だけがあって GitHub Release が無い版 (前回の Release の作成の失敗) があれば、tag を確かめて Release を作るコマンドを表示して止まります。shallow clone では使えません。版は、前の tag 以降に上の 2 種類のファイルを変えた commit の件名と本文 (squash merge なので PR タイトル) のうち、一番大きい変更で決まります。上の 2 種類のファイルが変わっていなければ tag を作りません。
+
+| commit の件名・本文                                 | 版    |
+| --------------------------------------------------- | ----- |
+| `<type>!: ...` か、本文に `BREAKING CHANGE:` がある | major |
+| `feat: ...`                                         | minor |
+| それ以外 (`fix: ...` 等)                            | patch |
+
+入力・secret の削除や改名、必須化のように呼び出し側の変更が要るものは、PR タイトルに `!` を付けて major にします。そのため、このリポジトリは squash merge の commit title を PR タイトルにする設定 (`squash_merge_commit_title: PR_TITLE`) にし、merge の画面で件名を書き換えません。issue・PR の雛形と `SECURITY.md` は版を持たず、main の内容がそのまま各リポジトリに効きます。
+
+tag を CI で作らないのは、`GITHUB_TOKEN` が `workflows` 権限を持てず、workflow ファイルを変えた commit への tag の作成を拒否されることがあるためです。手元の `gh` の認証も、`workflows` 権限が無いとして拒否されたときは `workflow` scope (fine-grained PAT では Workflows の権限) を足します。
+
+各リポジトリでは Renovate が新しい版への更新 PR を作り、minor / patch は CI が通れば自動で merge します (このリポジトリの更新は公開から 7 日待たない)。ただし、同じ PR にまとめられた更新に pin・digest の更新が 1 つでも入ると、PR 全体が人手の merge になります。
+
+このリポジトリの workflow は本体を `$/` で呼ぶので、PR の CI が変更後の本体で動きます。
+
+## このリポジトリの開発
+
+ツール・git hook・CI の構成は dope-corp/template を元にしています。セットアップと検査は [dope-corp/template の README](https://github.com/dope-corp/template#readme) を、作成後にテンプレートへ入った変更の取り込みは同じ README の「[template との同期](https://github.com/dope-corp/template#template-との同期)」を参照してください。
+
+## タスク
+
+`mise run <task>` で実行します。一覧は `mise.toml` の `[tasks]` から hook が生成します。
+
+<!-- dprint-ignore-start -->
+<!-- mise-tasks -->
+## `docs`
+
+- **Usage:** `docs`
+
+README.md のタスク一覧を mise.toml から生成し直す
+
+## `pre-commit`
+
+- **Usage:** `pre-commit`
+
+全ファイルに pre-commit の hook を実行する (CI の prek job のうち online の検査を除く部分)
+
+## `release`
+
+- **Usage:** `release`
+
+preset と reusable workflow の変更を merge した後に、main に次の版の tag と GitHub Release を作る
+<!-- /mise-tasks -->
+<!-- dprint-ignore-end -->
