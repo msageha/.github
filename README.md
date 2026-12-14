@@ -128,7 +128,7 @@ mise run release
 
 tag を CI で作らないのは、`GITHUB_TOKEN` が `workflows` 権限を持てず、workflow ファイルを変えた commit への tag の作成を拒否されることがあるためです。手元の `gh` の認証も、`workflows` 権限が無いとして拒否されたときは `workflow` scope (fine-grained PAT では Workflows の権限) を足します。
 
-各リポジトリでは Renovate が新しい版への更新 PR を作り、minor / patch は CI が通れば自動で merge します (このリポジトリの更新は公開から 7 日待たない)。ただし、同じ PR にまとめられた更新に pin・digest の更新が 1 つでも入ると、PR 全体が人手の merge になります。
+各リポジトリでは Renovate が新しい版への更新 PR を作り、minor / patch は CI が通れば自動で merge します (このリポジトリの更新は公開から 7 日待たない)。pin・digest の更新は公開日時で猶予を判定できないので、minor / patch とは別の PR (`non-major-review`) にまとめ、人手で merge します。
 
 このリポジトリの workflow は本体を `$/` で呼ぶので、PR の CI が変更後の本体で動きます。
 
