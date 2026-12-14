@@ -1,0 +1,147 @@
+# exact version で pin し、latest にしない (Renovate が mise.lock と合わせて更新する)。
+[tools]
+prek = "0.6.0"
+jactionlint = "v2.7.1"
+dprint = "0.66.1"
+fnox = "v1.51.0"
+gitleaks = "8.30.1"
+typos = "1.53.0"
+zizmor = "1.33.1"
+# jactionlint は PATH の shellcheck で run: を検査するため、ローカルと CI で揃えて pin する
+shellcheck = "0.12.0"
+# release タスクと claude-sweep の reusable workflow が使う
+gh = "2.106.1"
+
+[env]
+# ローカルだけの値は mise.local.toml で上書きする (.gitignore により追跡されない)。
+# 例:
+# MY_VAR = "value"
+# _.file = ".env"
+
+[tasks.pre-commit]
+description = "全ファイルに pre-commit の hook を実行する (CI の prek job のうち online の検査を除く部分)"
+# no-commit-to-branch は検証ではないので、main を checkout したままでも検証できるよう外す。
+# SKIP= の環境変数ではなく option で外すのは、Windows の cmd で動かないため
+run = "prek run --all-files --skip no-commit-to-branch"
+
+[tasks.docs]
+description = "README.md のタスク一覧を mise.toml から生成し直す"
+run = "mise generate task-docs --inject --output README.md"
+
+# GITHUB_TOKEN は workflows 権限を持てず、workflow ファイルを変えた commit への tag の作成を拒否されることがあるので、
+# CI ではなく手元の gh の認証で作る
+[tasks.release]
+description = "preset と reusable workflow の変更を merge した後に、main に次の版の tag と GitHub Release を作る"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+repo="msageha/.github"
+url="https://github.com/${repo}.git"
+# 利用側が版を固定して参照するファイル
+paths=(renovate-preset.json '.github/workflows/reusable-*.yaml')
+
+# git ls-remote --tags の出力から最新の版を "<tag 名> <commit SHA>" で返す。版の tag が無ければ空を返す
+latest_release() {
+  local name
+  # 先頭が 0 の数 (v1.08.0 等) は版とみなさない
+  name="$(sed -En 's/^[0-9a-f]+	refs\/tags\/(v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$/\1/p' <<< "$1" | sort -V | tail -n 1)"
+  [[ -n "${name}" ]] || return 0
+  # annotated tag は ^{} の行が commit を指すので、あればそちらを使う
+  awk -v ref="refs/tags/${name}" -v name="${name}" '$2 == ref || $2 == ref "^{}" { sha = $1 } END { print name, sha }' <<< "$1"
+}
+
+if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then
+  echo "This clone is shallow; run 'git fetch --unshallow' first so that the previous release is reachable" >&2
+  exit 1
+fi
+# 版の計算に使う main と最新の版は、手元の clone (origin・取得済みの tag) ではなく公開先から取り、以降は同じ SHA を使う
+target="$(git ls-remote --exit-code "${url}" refs/heads/main | cut -f 1)"
+tags="$(git ls-remote --tags "${url}" 'v*')"
+release="$(latest_release "${tags}")"
+last="${release%% *}"
+last_sha="${release##* }"
+git fetch --quiet "${url}" "${target}" ${last_sha:+"${last_sha}"}
+
+if [[ -z "${last}" ]]; then
+  if ! git cat-file -e "${target}:renovate-preset.json" 2>/dev/null; then
+    echo "renovate-preset.json is not on main yet; nothing to release" >&2
+    exit 1
+  fi
+  next="v1.0.0"
+else
+  if ! git merge-base --is-ancestor "${last_sha}" "${target}"; then
+    echo "${last} (${last_sha}) is not an ancestor of main (${target}); check the tags and run the task again" >&2
+    exit 1
+  fi
+  # tag を作った後に Release の作成が失敗した版は、tag の状態を人が確かめてから Release を作る。
+  # gh release view は取得の失敗でも release not found を返しうるので、HTTP の状態を返す API で 404 だけを不在とみなす
+  if ! view="$(gh api "repos/${repo}/releases/tags/${last}" --silent 2>&1)"; then
+    if grep -q 'HTTP 404' <<< "${view}"; then
+      echo "${last} (${last_sha}) has no GitHub Release; check the tag and run: gh release create ${last} --repo ${repo} --verify-tag --generate-notes" >&2
+    else
+      echo "${view}" >&2
+    fi
+    exit 1
+  fi
+  if git diff --quiet "${last_sha}" "${target}" -- "${paths[@]}"; then
+    # 利用側に届くファイルが変わらない版で、全リポジトリに Renovate の更新 PR を作らない
+    echo "No change to the preset or reusable workflows since ${last}; nothing to release"
+    exit 0
+  fi
+  # 前の版以降の commit のうち、利用側のファイルを変えたものの一番大きい変更で版を上げる
+  breaking_re='^[a-z]+(\([^)]*\))?!:'
+  feat_re='^feat(\([^)]*\))?:'
+  bump="patch"
+  shas="$(git log --format=%H "${last_sha}..${target}" -- "${paths[@]}")"
+  while read -r sha; do
+    subject="$(git log -1 --format=%s "${sha}")"
+    body="$(git log -1 --format=%b "${sha}")"
+    if [[ "${subject}" =~ ${breaking_re} ]] || grep -q '^BREAKING[ -]CHANGE:' <<< "${body}"; then
+      bump="major"
+      break
+    elif [[ "${subject}" =~ ${feat_re} ]]; then
+      bump="minor"
+    fi
+  done <<< "${shas}"
+  IFS=. read -r major minor patch <<< "${last#v}"
+  case "${bump}" in
+    major) next="v$((major + 1)).0.0" ;;
+    minor) next="v${major}.$((minor + 1)).0" ;;
+    *) next="v${major}.${minor}.$((patch + 1))" ;;
+  esac
+fi
+
+echo "${last:-"(no release yet)"} -> ${next}"
+git log --oneline "${last:+${last_sha}..}${target}" -- "${paths[@]}"
+read -r -p "Create ${next} at ${target}? [y/N] " answer
+if [[ "${answer}" != "y" ]]; then
+  echo "Aborted" >&2
+  exit 1
+fi
+# 確認を待つ間に main が進んだり別の人が版を作ったりしていたら、計算し直してもらう
+target_now="$(git ls-remote --exit-code "${url}" refs/heads/main | cut -f 1)"
+tags_now="$(git ls-remote --tags "${url}" 'v*')"
+if [[ "${target_now}" != "${target}" || "$(latest_release "${tags_now}")" != "${release}" ]]; then
+  echo "main or the latest release changed while waiting; run the task again" >&2
+  exit 1
+fi
+# 同じ名前の tag が既にあれば失敗させ、確認した commit 以外に Release を作らない
+gh api --silent "repos/${repo}/git/refs" -f "ref=refs/tags/${next}" -f "sha=${target}"
+gh release create "${next}" --repo "${repo}" --verify-tag --generate-notes
+'''
+
+[hooks]
+# CI では git hook を入れない。CI は prek を直接実行し、prek を入れない job では prek install が失敗して警告になる。
+# Windows では hook を cmd で実行するので、同じ条件を cmd の書き方で書く
+postinstall = { run = '[ -n "${CI:-}" ] || prek install', run_windows = "if not defined CI prek install" }
+
+[settings]
+lockfile = true
+# 手元の mise use / mise upgrade 等がリモートの候補から版を選ぶとき、公開日を取得できる版のうち公開から 7 日未満のものを選ばない。
+# Renovate の更新の猶予は renovate-preset.json の minimumReleaseAge が担う
+minimum_release_age = "7d"
+
+# 手元でも CI の --locked と同じく mise.lock に無い版を拒否する。[settings] の locked はユーザーのグローバルな
+# tool にも効くので、このリポジトリの tool だけに効く tool_config に置く
+[tool_config]
+locked = true
