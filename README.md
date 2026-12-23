@@ -84,11 +84,11 @@ jobs:
       mise-version: 2026.11.8
 ```
 
-| workflow                     | 呼び出し側の trigger                                               | 呼び出し側の job の `permissions`                  | 呼び出し側の `mise.toml` の `[tools]` に固定するもの |
-| ---------------------------- | ------------------------------------------------------------------ | -------------------------------------------------- | ---------------------------------------------------- |
-| `reusable-gitleaks.yaml`     | `pull_request` (必要なら `schedule`)                               | `contents: read`                                   | `gitleaks`                                           |
-| `reusable-pr-title.yaml`     | `pull_request` の `types: [opened, edited, synchronize, reopened]` | `contents: read`                                   | `prek`                                               |
-| `reusable-claude-sweep.yaml` | `schedule` と `workflow_dispatch`                                  | `contents: read`・`actions: read`・`issues: write` | `gh`                                                 |
+| workflow                     | 呼び出し側の trigger                                                                                     | 呼び出し側の job の `permissions`                  | 呼び出し側の `mise.toml` の `[tools]` に固定するもの |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------- |
+| `reusable-gitleaks.yaml`     | `pull_request` (必要なら `schedule`)                                                                     | `contents: read`                                   | `gitleaks`                                           |
+| `reusable-pr-title.yaml`     | `pull_request` の `types: [opened, edited, synchronize, reopened, closed]`。job は `closed` で skip する | `contents: read`                                   | `prek`                                               |
+| `reusable-claude-sweep.yaml` | `schedule` と `workflow_dispatch`                                                                        | `contents: read`・`actions: read`・`issues: write` | `gh`                                                 |
 
 本体は呼び出し側の `mise.toml` と `mise.lock` でツールを入れるので、上の列のツールを `[tools]` に固定して `mise.lock` に含めます (dope-corp/template から作ったリポジトリでは固定済み)。
 
@@ -105,6 +105,18 @@ check の名前は `<呼び出し側の job の name> / <本体の job の name>
 `reusable-gitleaks.yaml` は、共通の入力のほかに `timeout-minutes` (job の timeout の分数、既定 10) を受け取ります。履歴が大きく、空の runner で全履歴の clone に時間がかかるリポジトリで延ばします。
 
 `reusable-pr-title.yaml` は、呼び出し側の `.pre-commit-config.yaml` にある commitlint の `commit-msg` hook (`id: commitlint`) が入れた commitlint で、`.config/commitlint.config.mjs` の規則を使って、PR タイトルと、squash merge で付く ` (#<番号>)` を足したタイトルを検査します。hook の `entry`・`args` は使いません。hook は dope-corp/template と同じく `language: node` で commitlint を入れる形にし、`mise.toml` で prek 0.5.1 以上 (`prek exec` と、hook の `env` を依存の install にも渡す挙動を使うため) を固定します。hook には、npm 11.10 以上を同梱する Node.js の版を `language_version` に `# renovate: depName=node` を付けて固定し、`env` で `npm_config_min_release_age: "7"` を渡します。無いと、commitlint が引く依存を runner にある Node.js の npm が解決し、その npm が 11.10 未満なら 7 日の猶予がかかりません。手元の commit と違い、`Merge branch ...`・`Revert ...` 等も commitlint の既定の除外 (`defaultIgnores`) を外して検査します。除外は workflow が外すので、呼び出し側の設定に `defaultIgnores` を書く必要はありません。
+
+呼び出し側の `concurrency` は次のようにします。cancel された check run は同じ commit に残り、Renovate はそれを未完了とみなして自動 merge しません。そのため、同じ commit のまま起きる `edited` (タイトル・本文・base branch の編集) と、同じ commit のまま reopen されうる merge しない `closed` は、run ごとの group にして、ほかの run を cancel しないようにします。merge の `closed` は、merge の後も runner を待ち続ける run (`edited` の run を除く) を cancel するためだけに受け、job は skip します。
+
+```yaml
+concurrency:
+  group: ${{ github.workflow }}-caller-${{ (github.event.action == 'edited' || (github.event.action == 'closed' && !github.event.pull_request.merged)) && github.run_id || github.event.pull_request.number }}
+  cancel-in-progress: ${{ github.event.action == 'synchronize' || (github.event.action == 'closed' && github.event.pull_request.merged) }}
+jobs:
+  pr-title:
+    name: pr-title
+    if: ${{ github.event.action != 'closed' }}
+```
 
 `reusable-claude-sweep.yaml` は、`secrets` で `CLAUDE_CODE_OAUTH_TOKEN` を受け取ります。レビューの起点は呼び出し側の workflow の前回成功した run なので、ほかの job を持たない専用の workflow から呼びます。default branch 以外の手動実行ではレビューしません。Claude (model は Opus) に事前に許可するコマンドは、差分と既存の issue を読むものだけです。Claude は指摘を JSON で返し、issue は Claude を動かさない後続の job が起票します。Claude の job の `GITHUB_TOKEN` は issue を読めるだけで、書けません。public リポジトリでは、悪用できる脆弱性の中身を issue に書かず、非公開での確認が要ることだけを起票します。gh は runner のものではなく、呼び出し側の `mise.toml` で固定した版を使います。
 
