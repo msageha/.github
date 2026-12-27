@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/msageha/.github/actions/workflows/ci.yaml/badge.svg?event=pull_request)](https://github.com/msageha/.github/actions/workflows/ci.yaml)
 
-msageha のリポジトリが共通で使う設定です。各リポジトリは、ここの Renovate preset と reusable workflow を版を固定して参照し、Renovate の更新 PR で新しい版を取り込みます。issue・PR の雛形と `SECURITY.md` は、アカウントの既定として自動で適用されます。中身は、ここだけにある `reusable-claude.yaml` を除いて [dope-corp/.github](https://github.com/dope-corp/.github) と同じにし、個人アカウントでは organization の issue types を使えないので、issue form には `type:` の代わりに、リポジトリの既定のラベル (`bug`・`enhancement`) を付けています。
+msageha のリポジトリが共通で使う設定です。各リポジトリは、ここの Renovate preset と reusable workflow を版を固定して参照し、Renovate の更新 PR で新しい版を取り込みます。issue・PR の雛形と `SECURITY.md` は、アカウントの既定として自動で適用されます。中身は、個人アカウントのリポジトリで使わないもの (Flutter・iOS 向けの workflow 等) を除いて [dope-corp/.github](https://github.com/dope-corp/.github) と揃えます。個人アカウントでは organization の issue types を使えないので、issue form には `type:` の代わりに、リポジトリの既定のラベル (`bug`・`enhancement`) を付けています。
 
 | ファイル                                                                               | 内容                                                                                                |
 | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
@@ -29,7 +29,7 @@ msageha のリポジトリが共通で使う設定です。各リポジトリは
 }
 ```
 
-preset は、自動で merge する更新を公開から 7 日たった版に限ります (このリポジトリの preset と reusable workflow の更新を除く)。脆弱性の alert による更新は 7 日を待たずに PR になるので、自動では merge しません。lock file を作り直す `lockFileMaintenance` は、Renovate が上がる版の公開日を検査できないので、preset では有効にしません。使うのは、パッケージマネージャ自身が 7 日の猶予を強制できるときだけです。npm CLI だけを使うリポジトリ (`package-lock.json` だけがあり、pnpm・Yarn の lock file が無い) なら、npm manager だけで、`minimumReleaseAgePackageManagerSync` (Renovate では experimental) と一緒に有効にします。Renovate は lock file を作り直す npm に猶予を守らせ、守らせられるときだけ待たずに PR を作ります。lock file と同じディレクトリの `.npmrc` に `min-release-age` が無ければ、Renovate が `--before` で 7 日前の日時を渡します。`min-release-age` があれば npm がその値を守るので、Renovate は `--before` を渡さず、値が 7 以上で、`constraints` で npm が 11.10 (`min-release-age` を読む最初の版) 以上に限られるときだけ PR を作ります。満たさなければ PR を作らず、Dependency Dashboard に pending として出します。手元の npm 11.10 以上の `npm install` にも猶予をかけるには、下の例のように `.npmrc` に `min-release-age=7` を書き (`min-release-age-exclude` は書かない。書いた package は猶予なしで lock file に入る)、Renovate のために `constraints` も指定します。
+preset は、自動で merge する更新を公開から 7 日たった版に限ります (このリポジトリの preset と reusable workflow の更新を除く)。脆弱性の alert による更新は Renovate の 7 日の猶予の対象外で、自動では merge しません (npm 側の猶予で止まるときの扱いは「公開から 7 日未満の脆弱性の修正」)。lock file を作り直す `lockFileMaintenance` は、Renovate が上がる版の公開日を検査できないので、preset では有効にしません。使うのは、パッケージマネージャ自身が 7 日の猶予を強制できるときだけです。npm CLI だけを使うリポジトリ (`package-lock.json` だけがあり、pnpm・Yarn の lock file が無い) なら、npm manager だけで、`minimumReleaseAgePackageManagerSync` (Renovate では experimental) と一緒に有効にします。Renovate は lock file を作り直す npm に猶予を守らせ、守らせられるときだけ待たずに PR を作ります。lock file と同じディレクトリの `.npmrc` に `min-release-age` が無ければ、Renovate が `--before` で 7 日前の日時を渡します。`min-release-age` があれば npm がその値を守るので、Renovate は `--before` を渡さず、値が 7 以上で、`constraints` で npm が 11.10 (`min-release-age` を読む最初の版) 以上に限られるときだけ PR を作ります。満たさなければ PR を作らず、Dependency Dashboard に pending として出します。手元の npm 11.10 以上の `npm install` にも猶予をかけるには、下の例のように `.npmrc` に `min-release-age=7` を書き (`min-release-age-exclude` は書かない。書いた package は猶予なしで lock file に入る)、Renovate のために `constraints` も指定します。
 
 ```json
 {
@@ -55,6 +55,23 @@ preset は、利用側の `mise.toml` にある次の 2 つも更新します。
 
 - `op` (1Password CLI): mise manager が版を取る先には公開日が無いので、1Password の公式のリリース履歴ページから公開日付きで取り、7 日の猶予をかけます。
 - `[plugins]` で commit に固定した plugin (`<name> = "https://github.com/<owner>/<repo>#<commit SHA>"`): main の最新の commit への更新を、Dependency Dashboard で承認してから単独の PR にします。plugin のコードは tool の install 時と PR の CI (`mise lock` 等) で実行され、公開日も無いので、Dashboard の項目から差分を読んで承認し、自動では merge しません。承認は更新先の commit ごとで、PR を merge する前に plugin の main が進むと、新しい commit の承認を求められます。古い PR は、そのブランチに手を加えていなければ Renovate が閉じ、手を加えていれば残ります。vfox の plugin を使う tool (`android-sdk`・`op` 等) は、この形で固定します。
+
+### 公開から 7 日未満の脆弱性の修正
+
+Renovate の `minimumReleaseAge` を外しても、npm 自身の猶予 (`.npmrc` の `min-release-age`) は外れず、公開から 7 日未満の修正版では lock file を作れないので、Renovate は 7 日たつまで修正の PR を作りません。待てないときは、Dependabot alert で対象の package・影響を受ける版・最初の修正版を確かめ、修正版の package だけを猶予から外して lock file を作り直し、PR にして人が merge します。flag はその実行にだけ効き、`.npmrc` には書きません (書くと以後の更新にも猶予がかからない)。
+
+`--package-lock-only` と `--ignore-scripts` を付けるのは、lock file を確かめ終えるまで依存とプロジェクトの script を動かさないためです。
+
+```sh
+# 修正版が今の範囲 (package.json・親の依存・overrides) に収まる
+npm update <package> --package-lock-only --ignore-scripts --min-release-age-exclude=<package>
+# 直接の依存で、package.json の範囲を修正版へ上げる (範囲の書き方は今のものに揃え、版を固定している依存には --save-exact を付ける)
+npm install '<package>@<範囲>' --package-lock-only --ignore-scripts --min-release-age-exclude=<package>
+# 間接的な依存で、package.json の overrides に修正版以上の範囲を書いた
+npm install --package-lock-only --ignore-scripts --min-release-age-exclude=<package>
+```
+
+`--min-release-age-exclude` が外すのは指定した package だけで、その依存には猶予が残ります。修正版の依存が 7 日未満の版しか許さないと、解決に失敗するか、optional な依存 (OS ごとのバイナリ等) ならエラーにならずに lock file から抜けます。要る依存は flag を重ねて外します (glob も使える)。`--min-release-age=0` は全 package の猶予を外すので使いません。作った lock file は、`npm ls --package-lock-only --all <package>` で全ての経路が影響を受ける版の外にあることと、外した package の依存が抜けていないことを確かめます。
 
 ### reusable workflow
 
