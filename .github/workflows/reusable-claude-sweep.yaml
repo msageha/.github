@@ -154,7 +154,6 @@ jobs:
       MISE_IDIOMATIC_VERSION_FILE_ENABLE_TOOLS: ""
     outputs:
       findings: ${{ steps.result.outputs.findings }}
-      complete: ${{ steps.result.outputs.complete }}
     steps:
       # debug logging では runner が step output の値をログに書くので、悪用できる脆弱性の中身を置き換える前に公開しうる
       - name: Refuse debug logging in public repositories
@@ -228,8 +227,8 @@ jobs:
                `git diff <base>..<head> -- <path>` で読み (改名したファイルは、変更前と変更後の両方のパスを渡す)、
                要るなら周辺のコードも読む。
                files には、除いたものも含めて `git diff --name-only <base>..<head>` が表示する全ファイルを、
-               そのままのパスで 1 件ずつ入れる。差分を読み切れなかったファイルは入れない (入っていないファイルが
-               あれば、workflow が次回に同じ範囲をレビューし直す)。観点は次のとおり:
+               そのままのパスで 1 件ずつ入れる。差分を読み切れなかったファイルは入れない (workflow が、
+               入っていないファイルの一覧を issue にする)。観点は次のとおり:
                - correctness: バグ、エッジケースの見落とし、エラーハンドリングの欠落、レグレッション
                - security: 入力検証、認証・認可、secret の扱い、危険なコマンド実行
                - simplification: コードの重複、既存ユーティリティの再利用漏れ、不要な複雑さ、非効率な実装
@@ -252,7 +251,7 @@ jobs:
 
       # structured output をほかの job や env・with に渡すと、値が Actions のログに出る。public リポジトリでは
       # 悪用できる脆弱性の中身が公開されるので、action が書き出したファイルから読み、この job の中で置き換える
-      - name: Withhold exploitable findings and check coverage
+      - name: Withhold exploitable findings and list unreviewed files
         id: result
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -266,48 +265,43 @@ jobs:
             const messages = JSON.parse(readFileSync(EXECUTION_FILE, "utf8"));
             const { findings, files } = messages.findLast(({ type }) => type === "result").structured_output;
 
+            const range = `${BASE}..${HEAD}`;
+            const shortRange = `${BASE.slice(0, 7)}..${HEAD.slice(0, 7)}`;
+
             const filed = findings.filter(({ exploitable }) => !exploitable || context.payload.repository.private);
             const withheld = findings.length - filed.length;
             if (withheld > 0) {
               filed.push({
-                title: `非公開で確認が必要なセキュリティ上の指摘がある (${BASE.slice(0, 7)}..${HEAD.slice(0, 7)})`,
+                title: `非公開で確認が必要なセキュリティ上の指摘がある (${shortRange})`,
                 body: [
-                  `定期レビューで、\`${BASE}..${HEAD}\` の差分に、悪用できるおそれのある脆弱性が ${withheld} 件見つかりました。`,
+                  `定期レビューで、\`${range}\` の差分に、悪用できるおそれのある脆弱性が ${withheld} 件見つかりました。`,
                   "この issue と Actions のログは誰でも見られるため、どちらにも内容を残していません。手元で同じ範囲をレビューして確かめてください。",
                 ].join("\n\n"),
               });
             }
-            core.setOutput("findings", JSON.stringify(filed));
 
             const statuses = new Map(files.map(({ path, status }) => [path, status]));
-            const { stdout } = await exec.getExecOutput("git", ["diff", "--name-only", `${BASE}..${HEAD}`], { silent: true });
-            const changed = stdout.split("\n").filter(Boolean);
-            for (const path of changed.filter((path) => statuses.has(path) && statuses.get(path) !== "reviewed")) {
-              core.info(`レビューの対象から除いたファイル (${statuses.get(path)}): ${path}`);
+            const { stdout } = await exec.getExecOutput("git", ["diff", "--name-only", range], { silent: true });
+            const missing = [];
+            for (const path of stdout.split("\n").filter(Boolean)) {
+              const status = statuses.get(path);
+              if (status === "reviewed") continue;
+              core.info(`レビューしていないファイル (${status ?? "結果なし"}): ${path}`);
+              if (!status) missing.push(path);
             }
-            const missing = changed.filter((path) => !statuses.has(path));
+            // run を失敗させて次回に同じ範囲をレビューし直すと、毎回読み切れないファイルがあるときに範囲が広がり続ける
             if (missing.length > 0) {
-              core.warning(`レビューされていないファイル:\n${missing.join("\n")}`);
+              const max = 100; // issue の本文の上限 (65536 文字) を超えないようにする
+              filed.push({
+                title: `定期レビューで読み残したファイルがある (${shortRange})`,
+                body: [
+                  `定期レビューで、\`${range}\` の差分のうち ${missing.length} 件のファイルは、レビューの結果が得られませんでした。次回の定期レビューの対象には入らないので、別にレビューしてください。`,
+                  missing.slice(0, max).map((path) => `- \`${path}\``).join("\n"),
+                  ...(missing.length > max ? [`ほか ${missing.length - max} 件は、review job のログにあります。`] : []),
+                ].join("\n\n"),
+              });
             }
-            core.setOutput("complete", missing.length === 0);
-
-  # 読み残しがあっても見つけた指摘は起票し、run だけを失敗させる。成功した run だけが次回の起点になるので、
-  # 次回に同じ範囲をレビューし直す
-  coverage:
-    name: coverage
-    needs: review
-    runs-on: ${{ fromJSON(inputs.runs-on) }}
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - name: Require every changed file to be reviewed
-        env:
-          COMPLETE: ${{ needs.review.outputs.complete }}
-        run: |
-          if [[ "${COMPLETE}" != "true" ]]; then
-            echo "::error::some changed files were not reviewed; see the warning in the review job"
-            exit 1
-          fi
+            core.setOutput("findings", JSON.stringify(filed));
 
   collect:
     name: collect
