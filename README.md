@@ -60,7 +60,7 @@ preset は、利用側の `mise.toml` にある次の 2 つも更新します。
 
 Renovate の `minimumReleaseAge` を外しても、npm 自身の猶予 (`.npmrc` の `min-release-age`) は外れず、公開から 7 日未満の修正版では lock file を作れないので、Renovate は 7 日たつまで修正の PR を作りません。待てないときは、Dependabot alert で対象の package・影響を受ける版・最初の修正版を確かめ、修正版の package だけを猶予から外して lock file を作り直し、PR にして人が merge します。flag はその実行にだけ効き、`.npmrc` には書きません (書くと以後の更新にも猶予がかからない)。
 
-`--package-lock-only` と `--ignore-scripts` を付けるのは、lock file を確かめ終えるまで依存とプロジェクトの script を動かさないためです。
+`--package-lock-only` と `--ignore-scripts` を付けるのは、lock file を確かめ終えるまで依存とプロジェクトの script を動かさないためです。`--min-release-age-exclude` は npm 11.17 以上で使えます。
 
 ```sh
 # 修正版が今の範囲 (package.json・親の依存・overrides) に収まる
