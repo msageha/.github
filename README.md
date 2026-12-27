@@ -148,6 +148,12 @@ tag を CI で作らないのは、`GITHUB_TOKEN` が `workflows` 権限を持�
 
 ツール・git hook・CI の構成は dope-corp/template を元にしています。セットアップと検査は [dope-corp/template の README](https://github.com/dope-corp/template#readme) を、作成後にテンプレートへ入った変更の取り込みは同じ README の「[template との同期](https://github.com/dope-corp/template#template-との同期)」を参照してください。
 
+## ライセンス
+
+Copyright (C) 2026 Mizuki Sango (msageha)
+
+[AGPL-3.0-only](LICENSE) で公開しています。配布するときや、改変版をネットワーク越しに使わせるときは、著作権表示を残し、その相手にソースコードを同じライセンスで提供する必要があります。
+
 ## タスク
 
 `mise run <task>` で実行します。一覧は `mise.toml` の `[tasks]` から hook が生成します。
