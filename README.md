@@ -29,7 +29,7 @@ msageha のリポジトリが共通で使う設定です。各リポジトリは
 }
 ```
 
-preset は、自動で merge する更新を公開から 7 日たった版に限ります (このリポジトリの preset と reusable workflow の更新を除く)。脆弱性の alert による更新は Renovate の 7 日の猶予の対象外で、自動では merge しません (npm 側の猶予で止まるときの扱いは「公開から 7 日未満の脆弱性の修正」)。lock file を作り直す `lockFileMaintenance` は、Renovate が上がる版の公開日を検査できないので、preset では有効にしません。使うのは、パッケージマネージャ自身が 7 日の猶予を強制できるときだけです。npm CLI だけを使うリポジトリ (`package-lock.json` だけがあり、pnpm・Yarn の lock file が無い) なら、npm manager だけで、`minimumReleaseAgePackageManagerSync` (Renovate では experimental) と一緒に有効にします。Renovate は lock file を作り直す npm に猶予を守らせ、守らせられるときだけ待たずに PR を作ります。lock file と同じディレクトリの `.npmrc` に `min-release-age` が無ければ、Renovate が `--before` で 7 日前の日時を渡します。`min-release-age` があれば npm がその値を守るので、Renovate は `--before` を渡さず、値が 7 以上で、`constraints` で npm が 11.10 (`min-release-age` を読む最初の版) 以上に限られるときだけ PR を作ります。満たさなければ PR を作らず、Dependency Dashboard に pending として出します。手元の npm 11.10 以上の `npm install` にも猶予をかけるには、下の例のように `.npmrc` に `min-release-age=7` を書き (`min-release-age-exclude` は書かない。書いた package は猶予なしで lock file に入る)、Renovate のために `constraints` も指定します。
+preset は、自動で merge する更新を公開から 7 日たった版に限ります (このリポジトリの preset と reusable workflow の更新を除く)。脆弱性の alert による更新は Renovate の 7 日の猶予の対象外で、自動では merge しません (npm 側の猶予で止まるときの扱いは「公開から 7 日未満の脆弱性の修正」)。lock file を作り直す `lockFileMaintenance` は、Renovate が上がる版の公開日を検査できないので、preset では有効にしません。使うのは、パッケージマネージャ自身が 7 日の猶予を強制できるときだけです。npm CLI だけを使うリポジトリ (`package-lock.json` だけがあり、pnpm・Yarn の lock file が無い) なら、npm manager だけで、`minimumReleaseAgePackageManagerSync` (Renovate では experimental) と一緒に有効にします。Renovate は lock file を作り直す npm に猶予を守らせ、守らせられるときだけ待たずに PR を作ります。lock file と同じディレクトリの `.npmrc` に `min-release-age` が無ければ、Renovate が `--before` で 7 日前の日時を渡します。`min-release-age` があれば npm がその値を守るので、Renovate は `--before` を渡さず、値が 7 以上で、`constraints` で npm が 11.10 (`min-release-age` を読む最初の版) 以上に限られるときだけ PR を作ります。満たさなければ PR を作らず、更新を保留します。手元の npm 11.10 以上の `npm install` にも猶予をかけるには、下の例のように `.npmrc` に `min-release-age=7` を書き (`min-release-age-exclude` は書かない。書いた package は猶予なしで lock file に入る)、Renovate のために `constraints` も指定します。
 
 ```json
 {
@@ -51,10 +51,9 @@ preset は、自動で merge する更新を公開から 7 日たった版に限
 
 更新の PR を作るのは日曜 9 時から月曜 9 時 (JST) までの 24 時間で (脆弱性の alert による PR は時間帯を待たない)、1 時間あたりの PR の数は制限しません。GitHub App の Renovate は、Renovate の PR が 1 つも merge されていないリポジトリを 1 日 1 回しか動かさない ([Mend の job scheduling](https://docs.renovatebot.com/mend-hosted/job-scheduling/)) ので、24 時間より短い時間帯ではその 1 回が当たらず、その週の PR が作られないことがあり、PR が merge されないまま次の週も同じことが起きます。merge 済みのリポジトリでも、この時間帯に 1〜2 回しか動かない週があり、数を制限すると、その週の PR の一部 (最後に回る lock file maintenance 等) が作られません。
 
-preset は、利用側の `mise.toml` にある次の 2 つも更新します。v1 系から上げる PR (major なので自動では merge されない) では、同じ PR で、リポジトリ側にある `op` の旧来の設定 (`customDatasources` の `onepassword-cli`、`custom.onepassword-cli` の rule と manager、mise manager の `op` を無効にする rule) と、`[plugins]` を更新する独自の manager と rule を消します。残すと preset の設定を上書きし、`op` の版を取れなくなったり、同じ plugin の PR が 2 つできたりします。
+preset は、利用側の `mise.toml` にある `op` (1Password CLI) も更新します。mise manager が版を取る先には公開日が無いので、1Password の公式のリリース履歴ページから公開日付きで取り、7 日の猶予をかけます。`[plugins]` で commit に固定した plugin は更新しません。plugin のコードは PR の CI (`mise lock` 等) でも実行され、PR を作る前に人が差分を確かめる手段が無いためです。上げるときは、差分を読んでから固定先の commit を手で書き換えます。
 
-- `op` (1Password CLI): mise manager が版を取る先には公開日が無いので、1Password の公式のリリース履歴ページから公開日付きで取り、7 日の猶予をかけます。
-- `[plugins]` で commit に固定した plugin (`<name> = "https://github.com/<owner>/<repo>#<commit SHA>"`): main の最新の commit への更新を、Dependency Dashboard で承認してから単独の PR にします。plugin のコードは tool の install 時と PR の CI (`mise lock` 等) で実行され、公開日も無いので、Dashboard の項目から差分を読んで承認し、自動では merge しません。承認は更新先の commit ごとで、PR を merge する前に plugin の main が進むと、新しい commit の承認を求められます。古い PR は、そのブランチに手を加えていなければ Renovate が閉じ、手を加えていれば残ります。vfox の plugin を使う tool (`android-sdk`・`op` 等) は、この形で固定します。
+Dependency Dashboard の issue は作りません。更新の状況・検出した依存・job のログは [Mend の管理画面](https://developer.mend.io/github/msageha) で見て、その場での再実行もそこから行います。
 
 ### 公開から 7 日未満の脆弱性の修正
 

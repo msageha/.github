@@ -2,6 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:recommended",
+    ":disableDependencyDashboard",
     "helpers:pinGitHubActionDigests"
   ],
   "timezone": "Asia/Tokyo",
@@ -88,23 +89,6 @@
       ],
       "versioning": "semver",
       "minimumReleaseAgeBuffer": "2 days"
-    },
-    {
-      "description": "mise.toml の [plugins] で commit に固定した plugin には公開日が無く、minimumReleaseAge を付けると常に止まり、同じ group の PR の自動 merge まで止める。plugin のコードは tool の install 時に実行され、PR の CI (mise lock 等) でも動くので、Dependency Dashboard で差分を読んで承認してから単独の PR にし、自動 merge しない。承認はブランチ名で照合されるので、ブランチ名に更新先の commit SHA を入れ、承認した後に upstream が進んでも別の承認を求める",
-      "matchManagers": [
-        "custom.regex"
-      ],
-      "matchDatasources": [
-        "git-refs"
-      ],
-      "matchFileNames": [
-        "mise.toml"
-      ],
-      "groupName": null,
-      "minimumReleaseAge": null,
-      "dependencyDashboardApproval": true,
-      "branchTopic": "{{{depNameSanitized}}}-{{{newDigest}}}",
-      "automerge": false
     }
   ],
   "customDatasources": {
@@ -181,21 +165,6 @@
       "matchStringsStrategy": "recursive",
       "depNameTemplate": "op",
       "datasourceTemplate": "custom.onepassword-cli"
-    },
-    {
-      "customType": "regex",
-      "description": "mise.toml の [plugins] で commit に固定した plugin を、固定先の main の最新の commit に更新する",
-      "managerFilePatterns": [
-        "/^mise\\.toml$/"
-      ],
-      "matchStringsStrategy": "recursive",
-      "matchStrings": [
-        "(?:^|\\n)[ \\t]*\\[[ \\t]*plugins[ \\t]*\\][^\\n]*(?:\\n[ \\t\\r]*(?:[^\\[\\s][^\\n]*)?)*",
-        "(?:^|\\n)[ \\t]*(?<depName>[A-Za-z0-9_-]+)[ \\t]*=[ \\t]*\"(?<packageName>https://github\\.com/[^#\"]+)#(?<currentDigest>[a-f0-9]{40})\""
-      ],
-      "depNameTemplate": "{{{depName}}} mise plugin",
-      "currentValueTemplate": "main",
-      "datasourceTemplate": "git-refs"
     }
   ]
 }
