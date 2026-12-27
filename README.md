@@ -126,7 +126,7 @@ jobs:
 # .github/workflows/claude.yaml
 name: Claude Code
 # 直列化は本体の job の concurrency が担う
-# jactionlint ignore=concurrency-limits
+# arbitre ignore=concurrency-limits
 on:
   issue_comment:
     types: [created]
