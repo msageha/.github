@@ -58,7 +58,7 @@ preset は、利用側の `mise.toml` にある次の 2 つも更新します。
 
 ### reusable workflow
 
-呼び出し側の workflow には trigger・`concurrency`・job の `permissions` を書き、本体を commit SHA で固定して呼びます。版はコメントで併記し、以後は Renovate が更新します。版の tag が指す commit SHA は `gh api repos/msageha/.github/commits/<tag> --jq .sha` で得られます。
+呼び出し側の workflow には trigger・`concurrency` (`reusable-claude.yaml` では本体が持つ)・job の `permissions` を書き、本体を commit SHA で固定して呼びます。版はコメントで併記し、以後は Renovate が更新します。版の tag が指す commit SHA は `gh api repos/msageha/.github/commits/<tag> --jq .sha` で得られます。
 
 ```yaml
 # .github/workflows/gitleaks.yaml
@@ -120,11 +120,13 @@ jobs:
     if: ${{ github.event.action != 'closed' }}
 ```
 
-`reusable-claude.yaml` は、`secrets` で `CLAUDE_CODE_OAUTH_TOKEN` を受け取り、リポジトリの owner か organization の member が `@claude` と書いたときだけ Claude を動かします。Claude は Claude GitHub App の token で commit とコメントをするので、呼び出し側のリポジトリに App を入れます。呼び出し側は次のようにします。実行中の Claude は push しうるので、`concurrency` で cancel しません。
+`reusable-claude.yaml` は、リポジトリの owner か organization の member が `@claude` と書いたときだけ Claude を動かします。fork の PR では動きません (`claude-code-action` の既定)。呼び出し側のリポジトリには、[Claude GitHub App](https://github.com/apps/claude) を入れ (Claude は App の token で commit とコメントをする)、`claude setup-token` で発行した token を secret `CLAUDE_CODE_OAUTH_TOKEN` に登録します。同じ issue・PR への依頼は、本体が 1 つずつ順に動かします。待てる依頼は 1 つで、さらに依頼すると待っていた方が取り消されます。呼び出し側は次のようにします。
 
 ```yaml
 # .github/workflows/claude.yaml
 name: Claude Code
+# 直列化は本体の job の concurrency が担う
+# jactionlint ignore=concurrency-limits
 on:
   issue_comment:
     types: [created]
@@ -135,9 +137,6 @@ on:
   pull_request_review:
     types: [submitted]
 permissions: {}
-concurrency:
-  group: claude-${{ github.event.issue.number || github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: false
 jobs:
   claude:
     name: claude

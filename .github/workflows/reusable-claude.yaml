@@ -35,6 +35,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
+    # issue / PR 単位で直列化する。実行中の job は push しうるのでキャンセルしない。
+    # 待っている run は 1 つだけで、後から同じ group に入った run に置き換えられる。呼び出し元の workflow に置くと、
+    # @claude の無い投稿の run も group に入って待っている依頼を消すので、if で絞った後の job に置く
+    concurrency:
+      group: claude-${{ github.event.issue.number || github.event.pull_request.number }}
+      cancel-in-progress: false
+
     permissions:
       contents: write # Claude がブランチに commit を push するため
       pull-requests: write # Claude が PR にコメントするため
