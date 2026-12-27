@@ -102,7 +102,7 @@ jobs:
 
 self-hosted runner では、PR のコード (`mise.toml` で入れるツールや pre-commit の hook) が自前の機器とネットワークの中で動き、job の実行中にそこから届く資格情報や内部のサービスに触れられます。その機器とネットワークは、job ごとに runner を作り直しても、同じ runner を使えるほかのリポジトリと共有されます。作り直さない runner では、さらにディスクと状態が job の後も残るので、そのコードを動かした跡が同じ runner の後の job にも影響しえます。そのため self-hosted runner は、外部の人の PR で workflow が動かず、その runner を使えるリポジトリのすべてに同じ人たちが書き込めるときだけ使います。それ以外は GitHub-hosted runner を使います。
 
-check の名前は `<呼び出し側の job の name> / <本体の job の name>` (例: `gitleaks / gitleaks`) になるので、ruleset の required checks にはこの名前で書きます。`.github/jactionlint.yaml` では、`forbidden-uses` の `allow` に `msageha/.github/.github/workflows/*` を足し (リポジトリ名だけでは通らない)、`required-checks` には書きません。jactionlint は別リポジトリの reusable workflow の中を確かめられず、書くと `unreachable-required-check` で失敗するためです (jactionlint 2.6.0 で確認)。
+check の名前は `<呼び出し側の job の name> / <本体の job の name>` (例: `gitleaks / gitleaks`) になるので、ruleset の required checks にはこの名前で書きます。`.github/arbitre.yaml` では、`forbidden-uses` の `allow` に `msageha/.github/.github/workflows/*` を足し (リポジトリ名だけでは通らない)、`required-checks` には書きません。arbitre は別リポジトリの reusable workflow の中を確かめられず、書くと `unreachable-required-check` で失敗するためです (arbitre 3.1.0 で確認)。
 
 `reusable-gitleaks.yaml` は、共通の入力のほかに `timeout-minutes` (job の timeout の分数、既定 10) を受け取ります。履歴が大きく、空の runner で全履歴の clone に時間がかかるリポジトリで延ばします。
 
