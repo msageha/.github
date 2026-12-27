@@ -120,7 +120,7 @@ jobs:
     if: ${{ github.event.action != 'closed' }}
 ```
 
-`reusable-claude.yaml` は、リポジトリの owner か organization の member が `@claude` と書いたときだけ Claude を動かします。fork の PR では動きません (`claude-code-action` の既定)。呼び出し側のリポジトリには、[Claude GitHub App](https://github.com/apps/claude) を入れ (Claude は App の token で commit とコメントをする)、`claude setup-token` で発行した token を secret `CLAUDE_CODE_OAUTH_TOKEN` に登録します。同じ issue・PR への依頼は、本体が 1 つずつ順に動かします。待てる依頼は 1 つで、さらに依頼すると待っていた方が取り消されます。呼び出し側は次のようにします。
+`reusable-claude.yaml` は、リポジトリの owner か organization の member が `@claude` と書いたときだけ Claude を動かします。fork の PR では動きません (`claude-code-action` の既定)。ほかの人が書いた本文やコメントも Claude が読み、その中の指示に従うおそれがあるので、内容を確かめてから呼びます。呼び出し側のリポジトリには、[Claude GitHub App](https://github.com/apps/claude) を入れ (Claude は App の token で commit とコメントをする)、`claude setup-token` で発行した token を secret `CLAUDE_CODE_OAUTH_TOKEN` に登録します。同じ issue・PR への依頼は、本体が 1 つずつ順に動かします。待てる依頼は 1 つで、さらに依頼すると待っていた方が取り消されます。呼び出し側は次のようにします。
 
 ```yaml
 # .github/workflows/claude.yaml
