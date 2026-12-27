@@ -2,13 +2,14 @@
 
 [![CI](https://github.com/msageha/.github/actions/workflows/ci.yaml/badge.svg?event=pull_request)](https://github.com/msageha/.github/actions/workflows/ci.yaml)
 
-msageha のリポジトリが共通で使う設定です。各リポジトリは、ここの Renovate preset と reusable workflow を版を固定して参照し、Renovate の更新 PR で新しい版を取り込みます。issue・PR の雛形と `SECURITY.md` は、アカウントの既定として自動で適用されます。中身は [dope-corp/.github](https://github.com/dope-corp/.github) と同じにし、個人アカウントでは organization の issue types を使えないので、issue form には `type:` の代わりに、リポジトリの既定のラベル (`bug`・`enhancement`) を付けています。
+msageha のリポジトリが共通で使う設定です。各リポジトリは、ここの Renovate preset と reusable workflow を版を固定して参照し、Renovate の更新 PR で新しい版を取り込みます。issue・PR の雛形と `SECURITY.md` は、アカウントの既定として自動で適用されます。中身は、ここだけにある `reusable-claude.yaml` を除いて [dope-corp/.github](https://github.com/dope-corp/.github) と同じにし、個人アカウントでは organization の issue types を使えないので、issue form には `type:` の代わりに、リポジトリの既定のラベル (`bug`・`enhancement`) を付けています。
 
 | ファイル                                                                               | 内容                                                                                                |
 | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `renovate-preset.json`                                                                 | Renovate の共通設定                                                                                 |
 | `.github/workflows/reusable-gitleaks.yaml`                                             | 履歴全体の secret スキャン                                                                          |
 | `.github/workflows/reusable-pr-title.yaml`                                             | PR タイトル (と squash merge の commit title) を commitlint で検査する                              |
+| `.github/workflows/reusable-claude.yaml`                                               | issue・コメント・レビューの `@claude` に Claude Code が応答する                                     |
 | `.github/workflows/reusable-claude-sweep.yaml`                                         | 前回成功した run 以降の差分を Claude Code がレビューし、指摘を `claude-sweep` label の issue にする |
 | `.github/ISSUE_TEMPLATE/` / `.github/PULL_REQUEST_TEMPLATE.md` / `.github/SECURITY.md` | 自前のファイルを持たないリポジトリ (private を含む) に適用されるアカウントの既定                    |
 
@@ -84,15 +85,16 @@ jobs:
       mise-version: 2026.11.8
 ```
 
-| workflow                     | 呼び出し側の trigger                                                                                     | 呼び出し側の job の `permissions`                  | 呼び出し側の `mise.toml` の `[tools]` に固定するもの |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------- |
-| `reusable-gitleaks.yaml`     | `pull_request` (必要なら `schedule`)                                                                     | `contents: read`                                   | `gitleaks`                                           |
-| `reusable-pr-title.yaml`     | `pull_request` の `types: [opened, edited, synchronize, reopened, closed]`。job は `closed` で skip する | `contents: read`                                   | `prek`                                               |
-| `reusable-claude-sweep.yaml` | `schedule` と `workflow_dispatch`                                                                        | `contents: read`・`actions: read`・`issues: write` | `gh`                                                 |
+| workflow                     | 呼び出し側の trigger                                                                                     | 呼び出し側の job の `permissions`                                                              | 呼び出し側の `mise.toml` の `[tools]` に固定するもの |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `reusable-gitleaks.yaml`     | `pull_request` (必要なら `schedule`)                                                                     | `contents: read`                                                                               | `gitleaks`                                           |
+| `reusable-pr-title.yaml`     | `pull_request` の `types: [opened, edited, synchronize, reopened, closed]`。job は `closed` で skip する | `contents: read`                                                                               | `prek`                                               |
+| `reusable-claude.yaml`       | `issue_comment`・`pull_request_review_comment`・`issues`・`pull_request_review`                          | `contents: write`・`pull-requests: write`・`issues: write`・`id-token: write`・`actions: read` | なし                                                 |
+| `reusable-claude-sweep.yaml` | `schedule` と `workflow_dispatch`                                                                        | `contents: read`・`actions: read`・`issues: write`                                             | `gh`                                                 |
 
 本体は呼び出し側の `mise.toml` と `mise.lock` でツールを入れるので、上の列のツールを `[tools]` に固定して `mise.lock` に含めます (dope-corp/template から作ったリポジトリでは固定済み)。
 
-共通の入力です。
+共通の入力です (`reusable-claude.yaml` には入力がありません)。
 
 | 入力           | 内容                                                                                                                                                                                                                                                |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -116,6 +118,38 @@ jobs:
   pr-title:
     name: pr-title
     if: ${{ github.event.action != 'closed' }}
+```
+
+`reusable-claude.yaml` は、`secrets` で `CLAUDE_CODE_OAUTH_TOKEN` を受け取り、リポジトリの owner か organization の member が `@claude` と書いたときだけ Claude を動かします。Claude は Claude GitHub App の token で commit とコメントをするので、呼び出し側のリポジトリに App を入れます。呼び出し側は次のようにします。実行中の Claude は push しうるので、`concurrency` で cancel しません。
+
+```yaml
+# .github/workflows/claude.yaml
+name: Claude Code
+on:
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+  issues:
+    types: [opened]
+  pull_request_review:
+    types: [submitted]
+permissions: {}
+concurrency:
+  group: claude-${{ github.event.issue.number || github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: false
+jobs:
+  claude:
+    name: claude
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+      actions: read
+    uses: msageha/.github/.github/workflows/reusable-claude.yaml@<commit SHA> # v1.1.0
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 ```
 
 `reusable-claude-sweep.yaml` は、`secrets` で `CLAUDE_CODE_OAUTH_TOKEN` を受け取ります。レビューの起点は呼び出し側の workflow の前回成功した run なので、ほかの job を持たない専用の workflow から呼びます。default branch 以外の手動実行ではレビューしません。Claude (model は Opus) に事前に許可するコマンドは、差分と既存の issue を読むものだけです。Claude は指摘を JSON で返し、issue は Claude を動かさない後続の job が起票します。Claude の job の `GITHUB_TOKEN` は issue を読めるだけで、書けません。public リポジトリでは、悪用できる脆弱性の中身を issue に書かず、非公開での確認が要ることだけを起票します。gh は runner のものではなく、呼び出し側の `mise.toml` で固定した版を使います。
