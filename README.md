@@ -117,7 +117,14 @@ jobs:
 
 job は GitHub-hosted runner で動かします。個人アカウントの self-hosted runner は 1 つのリポジトリにしか登録できず、[github-self-hosted-runner](https://github.com/msageha/github-self-hosted-runner) の runner も organization 専用で、ここのリポジトリでは使えないためです。
 
-check の名前は `<呼び出し側の job の name> / <本体の job の name>` (例: `gitleaks / gitleaks`) になるので、ruleset の required checks にはこの名前で書きます。`.github/arbitre.yaml` では、`forbidden-uses` の `allow` に `msageha/.github/.github/workflows/reusable-*` を足し (リポジトリ名だけでは通らない)、`required-checks` には書きません。arbitre は別リポジトリの reusable workflow の中を確かめられず、書くと `unreachable-required-check` で失敗するためです (arbitre 3.1.0 で確認)。
+check の名前は `<呼び出し側の job の name> / <本体の job の name>` (例: `gitleaks / gitleaks`) になるので、ruleset の required checks にはこの名前で書きます。`.github/arbitre.yaml` では、`forbidden-uses` の `allow` に `msageha/.github/.github/workflows/reusable-*` を足し (リポジトリ名だけでは通らない)、`required-checks` にも ruleset と同じ名前で書きます。arbitre は別リポジトリの reusable workflow の中を読めず、これらの check に「報告されるか判定できない」という info (`unreachable-required-check`) を出して失敗するので (arbitre 3.1.0 で確認)、その info だけを `paths` で外します。
+
+```yaml
+paths:
+  .github/arbitre.yaml:
+    ignore:
+      - 'calls the reusable workflow "[^"]+" of another repository$'
+```
 
 `reusable-gitleaks.yaml` は、共通の入力のほかに `timeout-minutes` (job の timeout の分数、既定 10) を受け取ります。履歴が大きく、空の runner で全履歴の clone に時間がかかるリポジトリで延ばします。
 
