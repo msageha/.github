@@ -172,7 +172,13 @@ jobs:
 
 ### リポジトリの設定
 
-merge 方式と、public リポジトリの ruleset・secret scanning は、[dope-corp/template の README](https://github.com/dope-corp/template#github-リポジトリ設定) のコマンドの `REPO` を `msageha/<repo>` に替えて設定します (private では、dope-corp と同じく ruleset と secret scanning を使えません)。dope-corp では organization で設定済みの次の項目も、個人アカウントではリポジトリごとに設定します。
+merge 方式と、public リポジトリの ruleset・secret scanning は、[dope-corp/template の README](https://github.com/dope-corp/template#github-リポジトリ設定) のコマンドの `REPO` を `msageha/<repo>` に替えて設定します (private では、dope-corp と同じく ruleset と secret scanning を使えません)。ruleset の `bypass_actors` は次の値に替え、リポジトリの管理者が PR の merge に限って条件を bypass できるようにします。
+
+```json
+"bypass_actors": [{ "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request" }]
+```
+
+dope-corp では organization で設定済みの次の項目も、個人アカウントではリポジトリごとに設定します。
 
 | 設定              | 内容                                                                                                                                             |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
