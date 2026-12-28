@@ -19,6 +19,7 @@
 !/.github/workflows/reusable-claude.yaml
 !/.github/workflows/reusable-gitleaks.yaml
 !/.github/workflows/reusable-pr-title.yaml
+!/.github/workflows/reusable-actions-lint.yaml
 !/.github/SECURITY.md
 
 !/.config/

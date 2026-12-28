@@ -11,9 +11,10 @@ msageha のリポジトリが共通で使う設定です。各リポジトリは
 | `.github/workflows/reusable-pr-title.yaml`                                             | PR タイトル (と squash merge の commit title) を commitlint で検査する                              |
 | `.github/workflows/reusable-claude.yaml`                                               | issue・コメント・レビューの `@claude` に Claude Code が応答する                                     |
 | `.github/workflows/reusable-claude-sweep.yaml`                                         | 前回成功した run 以降の差分を Claude Code がレビューし、指摘を `claude-sweep` label の issue にする |
+| `.github/workflows/reusable-actions-lint.yaml`                                         | workflow を zizmor と arbitre で online の検査込みで検査する                                        |
 | `.github/ISSUE_TEMPLATE/` / `.github/PULL_REQUEST_TEMPLATE.md` / `.github/SECURITY.md` | 自前のファイルを持たないリポジトリ (private を含む) に適用されるアカウントの既定                    |
 
-新しいリポジトリは [dope-corp/template](https://github.com/dope-corp/template) と同じ構成で作り、dope-corp/.github の代わりに、下の「使い方」に従ってここを参照します。
+新しいリポジトリは [dope-corp/template](https://github.com/dope-corp/template) と同じ構成で作り、dope-corp/.github の代わりに、下の「使い方」に従ってここを参照します。GitHub の設定は「[リポジトリの設定](#リポジトリの設定)」に従います。
 
 ## 使い方
 
@@ -93,7 +94,6 @@ jobs:
       contents: read
     uses: msageha/.github/.github/workflows/reusable-gitleaks.yaml@<commit SHA> # v1.0.1
     with:
-      runs-on: '"self-hosted"'
       # renovate: depName=jdx/mise
       mise-version: 2026.11.8
 ```
@@ -104,6 +104,7 @@ jobs:
 | `reusable-pr-title.yaml`     | `pull_request` の `types: [opened, edited, synchronize, reopened, closed]`。job は `closed` で skip する | `contents: read`                                                                               | `prek`                                               |
 | `reusable-claude.yaml`       | `issue_comment`・`pull_request_review_comment`・`issues`・`pull_request_review`                          | `contents: write`・`pull-requests: write`・`issues: write`・`id-token: write`・`actions: read` | なし                                                 |
 | `reusable-claude-sweep.yaml` | `schedule` と `workflow_dispatch`                                                                        | `contents: read`・`actions: read`・`issues: write`                                             | `gh`                                                 |
+| `reusable-actions-lint.yaml` | `pull_request`                                                                                           | `contents: read`                                                                               | `zizmor`・`arbitre`・`shellcheck`                    |
 
 本体は呼び出し側の `mise.toml` と `mise.lock` でツールを入れるので、上の列のツールを `[tools]` に固定して `mise.lock` に含めます (dope-corp/template から作ったリポジトリでは固定済み)。
 
@@ -111,13 +112,16 @@ jobs:
 
 | 入力           | 内容                                                                                                                                                                                                                                                |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `runs-on`      | job の `runs-on` に渡す値の JSON。既定は `"ubuntu-latest"`。OS の版を固定するときは `'"ubuntu-26.04"'` のように指定する                                                                                                                             |
 | `mise-version` | mise 本体の版。空なら、runner に残った版か、公開から 7 日たった最新版を使うので、実行の時期や runner で版が変わる。揃えるときは、上の例のように直前の行に `# renovate: depName=jdx/mise` を書いて指定する。preset が公開から 7 日たった版へ更新する |
 
-self-hosted runner では、PR のコード (`mise.toml` で入れるツールや pre-commit の hook) が自前の機器とネットワークの中で動き、job の実行中にそこから届く資格情報や内部のサービスに触れられます。その機器とネットワークは、job ごとに runner を作り直しても、同じ runner を使えるほかのリポジトリと共有されます。作り直さない runner では、さらにディスクと状態が job の後も残るので、そのコードを動かした跡が同じ runner の後の job にも影響しえます。そのため self-hosted runner は、外部の人の PR で workflow が動かず、その runner を使えるリポジトリのすべてに同じ人たちが書き込めるときだけ使います。それ以外は GitHub-hosted runner を使います。
+job は GitHub-hosted runner で動かします。個人アカウントの self-hosted runner は 1 つのリポジトリにしか登録できず、[github-self-hosted-runner](https://github.com/msageha/github-self-hosted-runner) の runner も organization 専用で、ここのリポジトリでは使えないためです。
 
 check の名前は `<呼び出し側の job の name> / <本体の job の name>` (例: `gitleaks / gitleaks`) になるので、ruleset の required checks にはこの名前で書きます。`.github/arbitre.yaml` では、`forbidden-uses` の `allow` に `msageha/.github/.github/workflows/reusable-*` を足し (リポジトリ名だけでは通らない)、`required-checks` には書きません。arbitre は別リポジトリの reusable workflow の中を確かめられず、書くと `unreachable-required-check` で失敗するためです (arbitre 3.1.0 で確認)。
 
 `reusable-gitleaks.yaml` は、共通の入力のほかに `timeout-minutes` (job の timeout の分数、既定 10) を受け取ります。履歴が大きく、空の runner で全履歴の clone に時間がかかるリポジトリで延ばします。
+
+`reusable-actions-lint.yaml` は、prek の hook が commit を GitHub API に依存させないよう offline で行う検査を、online の検査 (impostor commit・既知の脆弱な action・参照先の action の照会) を含めて行います。job は `zizmor` と `arbitre` で、設定は呼び出し側の `.github/zizmor.yml` と `.github/arbitre.yaml` を使います。ruleset の required checks にするリポジトリでは、`pull_request` を `paths` で絞りません。`paths` に当たらない PR では check が報告されず、merge できなくなるためです。
 
 `reusable-pr-title.yaml` は、呼び出し側の `.pre-commit-config.yaml` にある commitlint の `commit-msg` hook (`id: commitlint`) が入れた commitlint で、`.config/commitlint.config.mjs` の規則を使って、PR タイトルと、squash merge で付く ` (#<番号>)` を足したタイトルを検査します。hook の `entry`・`args` は使いません。hook は dope-corp/template と同じく `language: node` で commitlint を入れる形にし、`mise.toml` で prek 0.5.1 以上 (`prek exec` と、hook の `env` を依存の install にも渡す挙動を使うため) を固定します。hook には、npm 11.10 以上を同梱する Node.js の版を `language_version` に `# renovate: depName=node` を付けて固定し、`env` で `npm_config_min_release_age: "7"` と `npm_config_ignore_scripts: "true"` を渡します。`language_version` が無いと、commitlint が引く依存を runner にある Node.js の npm が解決し、その npm が 11.10 未満なら 7 日の猶予がかかりません。`npm_config_ignore_scripts` は、commitlint の依存の install script が手元と runner で動かないようにします (commitlint とその依存は install script を要さない)。手元の commit と違い、`Merge branch ...`・`Revert ...` 等も commitlint の既定の除外 (`defaultIgnores`) を外して検査します。除外は workflow が外すので、呼び出し側の設定に `defaultIgnores` を書く必要はありません。
 
@@ -165,6 +169,46 @@ jobs:
 ```
 
 `reusable-claude-sweep.yaml` は、`secrets` で `CLAUDE_CODE_OAUTH_TOKEN` を受け取ります。レビューの起点は呼び出し側の workflow の前回成功した run なので、ほかの job を持たない専用の workflow から呼びます。default branch 以外の手動実行ではレビューしません。Claude (model は Opus) に事前に許可するコマンドは、差分と既存の issue を読むものだけです。Claude は指摘を JSON で返し、issue は Claude を動かさない後続の job が起票します。Claude の job の `GITHUB_TOKEN` は issue を読めるだけで、書けません。public リポジトリでは、Claude が悪用できる脆弱性と判定した指摘を、非公開での確認が要ることだけを書いた issue に workflow が置き換えます。変更されたファイルのうち、レビューの結果 (対象から除いた lock file・生成物・バイナリはその理由) を Claude が返さなかったものがあれば、その一覧を issue にします (次回の対象には入りません)。gh は runner のものではなく、呼び出し側の `mise.toml` で固定した版を使います。
+
+### リポジトリの設定
+
+merge 方式・ruleset・secret scanning は、[dope-corp/template の README](https://github.com/dope-corp/template#github-リポジトリ設定) のコマンドの `REPO` を `msageha/<repo>` に替えて設定します。dope-corp では organization で設定済みの次の項目も、個人アカウントではリポジトリごとに設定します。
+
+| 設定              | 内容                                                                                                                                             |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Actions の許可    | GitHub 公式・verified creator と、下のコマンドに並べたものだけを許可し、外部の action の SHA pin を必須にする。ここの reusable workflow も並べる |
+| Actions の token  | `GITHUB_TOKEN` の既定を read にし、PR の作成・承認を禁止する                                                                                     |
+| Dependabot alerts | 有効にする。Renovate の脆弱性の更新は、この alert から作られる                                                                                   |
+| GitHub App        | [Renovate](https://github.com/apps/renovate) と [Claude](https://github.com/apps/claude) を入れる                                                |
+| secret            | `claude setup-token` で発行した token を `CLAUDE_CODE_OAUTH_TOKEN` に登録する (public でも private でも)                                         |
+
+```sh
+REPO="msageha/<repo>"
+
+gh api -X PUT "repos/$REPO/actions/permissions" --input - <<'JSON'
+{"enabled": true, "allowed_actions": "selected", "sha_pinning_required": true}
+JSON
+
+gh api -X PUT "repos/$REPO/actions/permissions/selected-actions" --input - <<'JSON'
+{
+  "github_owned_allowed": true,
+  "verified_allowed": true,
+  "patterns_allowed": [
+    "jdx/mise-action@*",
+    "anthropics/claude-code-action@*",
+    "msageha/.github/.github/workflows/reusable-*@*"
+  ]
+}
+JSON
+
+gh api -X PUT "repos/$REPO/actions/permissions/workflow" --input - <<'JSON'
+{"default_workflow_permissions": "read", "can_approve_pull_request_reviews": false}
+JSON
+
+gh api -X PUT "repos/$REPO/vulnerability-alerts"
+
+gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo "$REPO"
+```
 
 ## 変更を公開する
 
@@ -216,7 +260,7 @@ README.md のタスク一覧を mise.toml から生成し直す
 
 - **Usage:** `pre-commit`
 
-全ファイルに pre-commit の hook を実行する (CI の prek job のうち online の検査を除く部分)
+全ファイルに pre-commit の hook を実行する (CI の prek job と同じ検査)
 
 ## `release`
 
