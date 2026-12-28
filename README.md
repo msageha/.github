@@ -172,7 +172,7 @@ jobs:
 
 ### リポジトリの設定
 
-merge 方式・ruleset・secret scanning は、[dope-corp/template の README](https://github.com/dope-corp/template#github-リポジトリ設定) のコマンドの `REPO` を `msageha/<repo>` に替えて設定します。dope-corp では organization で設定済みの次の項目も、個人アカウントではリポジトリごとに設定します。
+merge 方式と、public リポジトリの ruleset・secret scanning は、[dope-corp/template の README](https://github.com/dope-corp/template#github-リポジトリ設定) のコマンドの `REPO` を `msageha/<repo>` に替えて設定します (private では、dope-corp と同じく ruleset と secret scanning を使えません)。dope-corp では organization で設定済みの次の項目も、個人アカウントではリポジトリごとに設定します。
 
 | 設定              | 内容                                                                                                                                             |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
